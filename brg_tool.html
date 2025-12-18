@@ -1,0 +1,340 @@
+﻿<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BRG 戰情儀表板 - 獨立運行版</title>
+    <!-- 使用 UTF-8 編碼以防止中文亂碼 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .split-view { height: calc(100vh - 350px); }
+        iframe { width: 100%; height: 100%; border: 1px solid #e5e7eb; border-radius: 8px; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans text-gray-900">
+
+    <!-- 導航欄 -->
+    <nav class="bg-indigo-800 text-white p-4 shadow-lg">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold flex items-center">
+                <i class="fas fa-shield-alt mr-2"></i> BRG Master Pro
+            </h1>
+            <div class="flex items-center space-x-6">
+                <div class="flex space-x-4 text-sm font-medium">
+                    <button onclick="switchTab('autopilot')" class="hover:text-indigo-200">一鍵偵查</button>
+                    <button onclick="switchTab('dashboard')" class="hover:text-indigo-200">手動比對</button>
+                    <button onclick="switchTab('ai-assistant')" class="hover:text-indigo-200">申訴助手</button>
+                </div>
+                <!-- 設定按鈕 -->
+                <button onclick="toggleSettings()" class="text-indigo-200 hover:text-white"><i class="fas fa-key"></i></button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- API 設定區 -->
+    <div id="settings-panel" class="hidden bg-indigo-900 text-white p-6 shadow-inner">
+        <div class="container mx-auto max-w-4xl">
+            <h3 class="font-bold mb-2">API 設定 (本地儲存)</h3>
+            <div class="flex flex-col md:flex-row gap-4 items-end">
+                <div class="flex-1">
+                    <label class="block text-xs mb-1 opacity-75">Gemini API Key (從 Google AI Studio 獲取)</label>
+                    <input type="password" id="manual-api-key" placeholder="貼上你的 API Key..." class="w-full p-2 rounded text-gray-900">
+                </div>
+                <button onclick="saveApiKey()" class="bg-green-600 px-6 py-2 rounded font-bold hover:bg-green-500 transition">儲存並刷新</button>
+                <button onclick="clearApiKey()" class="bg-red-600 px-4 py-2 rounded text-sm">清除</button>
+            </div>
+            <p class="text-xs mt-3 opacity-50">金鑰將儲存在你的瀏覽器 LocalStorage，不會上傳到任何伺服器。</p>
+        </div>
+    </div>
+
+    <main class="container mx-auto p-4">
+        
+        <!-- Tab: Auto-Pilot -->
+        <div id="autopilot" class="tab-content active space-y-6">
+            <div class="bg-white p-10 rounded-3xl shadow-xl border-t-8 border-indigo-600">
+                <div class="max-w-2xl mx-auto text-center">
+                    <h2 class="text-4xl font-black text-gray-800 mb-4">發現更低的價格？</h2>
+                    <p class="text-gray-500 mb-8">只要輸入官網預訂網址，剩下的交給教練。</p>
+                    
+                    <div class="relative group">
+                        <input type="text" id="auto-url" 
+                               class="w-full p-6 pl-8 pr-40 text-lg border-2 border-gray-100 rounded-full shadow-inner focus:border-indigo-500 focus:ring-0 transition-all outline-none"
+                               placeholder="貼上訂房頁面網址...">
+                        <button id="btn-autopilot" onclick="runAutoPilot()" 
+                                class="absolute right-3 top-3 bottom-3 bg-indigo-600 text-white px-10 rounded-full font-bold hover:bg-indigo-700 transition shadow-lg flex items-center">
+                            <i class="fas fa-search mr-2"></i> 偵查
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 結果顯示 -->
+            <div id="scan-results" class="hidden animate-fade-in">
+                <div class="flex items-center justify-between mb-6 border-b pb-4">
+                    <h3 class="text-2xl font-bold text-gray-700">搜尋結果</h3>
+                    <div id="scan-status" class="px-4 py-1 bg-indigo-100 text-indigo-700 rounded-full text-sm font-bold">準備中...</div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="results-grid"></div>
+            </div>
+        </div>
+
+        <!-- Tab: Dashboard -->
+        <div id="dashboard" class="tab-content space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white p-4 rounded-xl shadow border">
+                <div>
+                    <label class="block text-sm font-bold text-gray-700">官網連結</label>
+                    <input type="text" id="official-url" onchange="loadFrame('official')" class="w-full mt-1 border rounded p-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-bold text-gray-700">第三方連結</label>
+                    <input type="text" id="thirdparty-url" onchange="loadFrame('thirdparty')" class="w-full mt-1 border rounded p-2 text-sm">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 split-view">
+                <iframe id="frame-official" class="bg-white"></iframe>
+                <iframe id="frame-thirdparty" class="bg-white"></iframe>
+            </div>
+
+            <!-- 手動輸入區 -->
+            <div class="bg-white p-6 rounded-xl shadow border grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="space-y-4 font-bold text-gray-400 pt-8 hidden md:block text-right pr-4">
+                    <p>房型名稱</p>
+                    <p>總價 (含稅)</p>
+                    <p>政策備註</p>
+                </div>
+                <div class="space-y-2">
+                    <p class="text-blue-600 font-bold text-center">官方價格</p>
+                    <input type="text" id="data-off-name" placeholder="Room Name" class="w-full border rounded p-2">
+                    <input type="text" id="data-off-price" placeholder="Price" class="w-full border rounded p-2">
+                    <input type="text" id="data-off-policy" placeholder="Policy" class="w-full border rounded p-2">
+                </div>
+                <div class="space-y-2">
+                    <p class="text-orange-600 font-bold text-center">第三方價格</p>
+                    <input type="text" id="data-tp-name" placeholder="Room Name" class="w-full border rounded p-2">
+                    <input type="text" id="data-tp-price" placeholder="Price" class="w-full border rounded p-2">
+                    <input type="text" id="data-tp-policy" placeholder="Policy" class="w-full border rounded p-2">
+                </div>
+            </div>
+            <div class="flex justify-center">
+                <button onclick="prepareAI()" class="bg-green-600 text-white px-12 py-3 rounded-full font-bold shadow-xl hover:bg-green-700">
+                    <i class="fas fa-magic mr-2"></i> 生成專業申訴信
+                </button>
+            </div>
+        </div>
+
+        <!-- Tab: AI Assistant -->
+        <div id="ai-assistant" class="tab-content">
+            <div class="bg-white p-8 rounded-3xl shadow-xl border">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div class="space-y-6">
+                        <h3 class="text-2xl font-bold text-indigo-800">申訴信參數</h3>
+                        <div>
+                            <label class="block text-sm font-bold mb-1">選擇飯店集團</label>
+                            <select id="hotel-chain" class="w-full border rounded-lg p-3">
+                                <option value="Choice Hotels">Choice Hotels</option>
+                                <option value="Marriott">Marriott</option>
+                                <option value="Hilton">Hilton</option>
+                                <option value="Hyatt">Hyatt</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold mb-1">特別強調 (選填)</label>
+                            <textarea id="ai-notes" rows="5" class="w-full border rounded-lg p-3" placeholder="例如：雖然名字不同，但照片顯示房間面積與配置一致..."></textarea>
+                        </div>
+                        <button id="btn-generate" onclick="generateClaim()" class="w-full bg-indigo-600 text-white py-4 rounded-xl font-bold hover:bg-indigo-700 shadow-lg transition">生成英文郵件</button>
+                    </div>
+                    <div class="flex flex-col">
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="font-bold text-gray-600">郵件預覽：</span>
+                            <button onclick="copyToClipboard()" class="text-indigo-600 text-sm font-bold">複製</button>
+                        </div>
+                        <textarea id="ai-result" readonly class="flex-1 w-full p-4 border rounded-xl bg-gray-50 text-sm font-mono leading-relaxed" placeholder="產出的申訴信會在這裡..."></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="toast" class="fixed bottom-10 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white px-6 py-3 rounded-full opacity-0 transition-all pointer-events-none z-50"></div>
+
+    <script>
+        // 金鑰處理：優先從 LocalStorage 讀取
+        let currentApiKey = localStorage.getItem('brg_api_key') || "";
+        
+        // 初始化載入金鑰到顯示欄位
+        window.onload = () => {
+            if (currentApiKey) document.getElementById('manual-api-key').value = currentApiKey;
+        };
+
+        function toggleSettings() {
+            const panel = document.getElementById('settings-panel');
+            panel.classList.toggle('hidden');
+        }
+
+        function saveApiKey() {
+            const key = document.getElementById('manual-api-key').value.trim();
+            if (key) {
+                localStorage.setItem('brg_api_key', key);
+                currentApiKey = key;
+                showToast("金鑰已儲存並生效！");
+                toggleSettings();
+            }
+        }
+
+        function clearApiKey() {
+            localStorage.removeItem('brg_api_key');
+            currentApiKey = "";
+            document.getElementById('manual-api-key').value = "";
+            showToast("金鑰已清除");
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+        }
+
+        async function fetchWithRetry(url, options, retries = 5) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok || response.status === 401) return response;
+                } catch (e) {
+                    if (i === retries - 1) throw e;
+                }
+                await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+            }
+        }
+
+        async function runAutoPilot() {
+            const url = document.getElementById('auto-url').value;
+            if (!url) { showToast("請輸入網址"); return; }
+            if (!currentApiKey) { showToast("請先點擊鑰匙圖示輸入 API Key"); toggleSettings(); return; }
+
+            const btn = document.getElementById('btn-autopilot');
+            const resultsDiv = document.getElementById('scan-results');
+            const grid = document.getElementById('results-grid');
+            const status = document.getElementById('scan-status');
+
+            btn.disabled = true;
+            resultsDiv.classList.remove('hidden');
+            grid.innerHTML = "";
+            status.innerText = "偵查中...";
+            status.classList.add('pulse');
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${currentApiKey}`;
+
+            const prompt = `
+                Analyze this hotel URL: ${url}
+                Task:
+                1. Identify Hotel Name, Dates, and Room Type.
+                2. Use Google Search to find lower prices on Agoda, Booking.com, Trip.com, Expedia.
+                3. Return a JSON object ONLY with: { "hotel": "Name", "results": [{"site": "Name", "price": "Price", "room": "Name", "link": "url", "brg_potential": true}] }
+            `;
+
+            try {
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }],
+                        tools: [{ "google_search": {} }]
+                    })
+                });
+
+                if (response.status === 401) throw new Error("API Key 無效或過期");
+                const data = await response.json();
+                const aiText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                
+                const jsonMatch = aiText.match(/\{[\s\S]*\}/);
+                if (!jsonMatch) throw new Error("無法解析比價數據");
+                const resultObj = JSON.parse(jsonMatch[0]);
+
+                status.innerText = `已完成：${resultObj.hotel}`;
+                status.classList.remove('pulse');
+
+                resultObj.results.forEach(res => {
+                    const card = document.createElement('div');
+                    card.className = "bg-white p-6 rounded-2xl shadow border-l-4 " + (res.brg_potential ? "border-green-500" : "border-gray-200");
+                    card.innerHTML = `
+                        <div class="flex justify-between font-bold mb-2"><span>${res.site}</span><span class="text-indigo-600">${res.price}</span></div>
+                        <p class="text-xs text-gray-500 mb-4">${res.room}</p>
+                        <button onclick="applyData('${res.price}', '${res.room}')" class="w-full bg-gray-100 py-2 rounded text-sm font-bold hover:bg-indigo-600 hover:text-white transition">選用此價格</button>
+                    `;
+                    grid.appendChild(card);
+                });
+            } catch (error) {
+                status.innerText = "錯誤：" + error.message;
+                status.classList.remove('pulse');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function applyData(price, room) {
+            document.getElementById('data-tp-price').value = price;
+            document.getElementById('data-tp-name').value = room;
+            switchTab('dashboard');
+            showToast("數據已填入比對表");
+        }
+
+        function prepareAI() {
+            switchTab('ai-assistant');
+        }
+
+        async function generateClaim() {
+            if (!currentApiKey) { showToast("請先輸入 API Key"); return; }
+            const btn = document.getElementById('btn-generate');
+            const resultArea = document.getElementById('ai-result');
+            
+            btn.disabled = true;
+            resultArea.value = "AI 正在撰寫最強力的申訴郵件...";
+
+            const prompt = `
+                BRG Claim for ${document.getElementById('hotel-chain').value}.
+                Official: ${document.getElementById('data-off-name').value} / ${document.getElementById('data-off-price').value}
+                Competitor: ${document.getElementById('data-tp-name').value} / ${document.getElementById('data-tp-price').value}
+                Notes: ${document.getElementById('ai-notes').value}
+                Write a professional, firm English claim letter.
+            `;
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${currentApiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                const data = await response.json();
+                resultArea.value = data.candidates[0].content.parts[0].text;
+            } catch (e) {
+                resultArea.value = "生成失敗：" + e.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function loadFrame(type) {
+            const url = document.getElementById(`${type}-url`).value;
+            if (url) document.getElementById(`frame-${type}`).src = url;
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.classList.add('opacity-100');
+            setTimeout(() => toast.classList.remove('opacity-100'), 3000);
+        }
+
+        function copyToClipboard() {
+            const text = document.getElementById('ai-result').value;
+            navigator.clipboard.writeText(text);
+            showToast("內容已複製！");
+        }
+    </script>
+</body>
+</html>
